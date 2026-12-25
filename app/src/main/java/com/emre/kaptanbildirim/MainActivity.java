@@ -44,6 +44,10 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        if (handleTermuxIntent(getIntent())) {
+            finish();
+            return;
+        }
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) {
             NotifyReceiver.ensureAllChannels(nm);
@@ -412,5 +416,33 @@ public class MainActivity extends Activity {
 
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (handleTermuxIntent(intent)) {
+            finish();
+        }
+    }
+
+    private boolean handleTermuxIntent(Intent intent) {
+        if (intent == null) return false;
+        if (!"com.emre.kaptanbildirim.RUN_TERMUX".equals(intent.getAction())) return false;
+        String cmd = intent.getStringExtra("termux_cmd");
+        if (cmd == null || cmd.isEmpty()) return false;
+        try {
+            Intent run = new Intent("com.termux.RUN_COMMAND");
+            run.setClassName("com.termux", "com.termux.app.RunCommandService");
+            run.putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash");
+            run.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", new String[]{"-lc", cmd});
+            run.putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home");
+            run.putExtra("com.termux.RUN_COMMAND_BACKGROUND", true);
+            startService(run);
+        } catch (Throwable t) {
+            Toast.makeText(this, "Komut baslatilamadi", Toast.LENGTH_SHORT).show();
+        }
+        return true;
     }
 }
