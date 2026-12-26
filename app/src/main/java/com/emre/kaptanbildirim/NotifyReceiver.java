@@ -18,6 +18,12 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.os.Handler;
+import android.os.Looper;
+import java.util.Locale;
 import android.widget.Toast;
 
 public class NotifyReceiver extends BroadcastReceiver {
@@ -26,11 +32,14 @@ public class NotifyReceiver extends BroadcastReceiver {
     public static final String ACTION_CANCEL = "com.emre.kaptanbildirim.CANCEL";
     public static final String ACTION_SNOOZE = "com.emre.kaptanbildirim.SNOOZE";
     public static final String ACTION_COPY = "com.emre.kaptanbildirim.COPY";
+    public static final String ACTION_TOAST = "com.emre.kaptanbildirim.TOAST";
+    public static final String ACTION_REPOST_ONGOING = "com.emre.kaptanbildirim.REPOST_ONGOING";
+    private static final String PREFS_PINNED = "kaptan_pinned";
 
     private static final int NOTIF_NUM = 1;
 
     private static final String[] EXTRA_STRINGS = {
-            "id", "title", "subtext", "preview", "body", "style", "channel", "group", "tap_action",
+            "id", "title", "subtext", "preview", "body", "style", "channel", "group", "tap_action", "avatar_emoji",
             "btn1_label", "btn1_action",
             "btn2_label", "btn2_action",
             "btn3_label", "btn3_action"
@@ -38,6 +47,10 @@ public class NotifyReceiver extends BroadcastReceiver {
 
     private static final String[] EXTRA_INTS = {
             "snooze_min", "progress", "progress_max"
+    };
+
+    private static final String[] EXTRA_BOOLS = {
+            "ongoing", "only_alert_once"
     };
 
     @Override
@@ -57,12 +70,39 @@ public class NotifyReceiver extends BroadcastReceiver {
             return;
         }
 
+        if (ACTION_TOAST.equals(act)) {
+            String msg = intent.getStringExtra("toast_text");
+            boolean isShort = intent.getBooleanExtra("short", false)
+                    || "1".equals(intent.getStringExtra("short"));
+            if (msg != null && !msg.isEmpty()) {
+                final String fMsg = msg;
+                final int dur = isShort ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG;
+                new Handler(Looper.getMainLooper()).post(
+                        () -> Toast.makeText(context.getApplicationContext(), fMsg, dur).show()
+                );
+            }
+            return;
+        }
+
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
         String id = nonEmpty(intent.getStringExtra("id"), "kaptan_default");
 
         if (ACTION_CANCEL.equals(act)) {
+            setPinned(context, id, false);
             nm.cancel(id, NOTIF_NUM);
+            return;
+        }
+
+        if (ACTION_REPOST_ONGOING.equals(act)) {
+            if (!isPinned(context, id)) {
+                return;
+            }
+            intent.putExtra("ongoing", true);
+            intent.putExtra("only_alert_once", true);
+            intent.putExtra("silent_repost", true);
+            intent.putExtra("save_history", false);
+            postFromIntent(context, nm, intent);
             return;
         }
 
@@ -95,7 +135,18 @@ public class NotifyReceiver extends BroadcastReceiver {
         int progress = intent.getIntExtra("progress", -1);
         int progressMax = intent.getIntExtra("progress_max", 0);
 
-        String channelId = ensureChannel(nm, channelKey);
+        boolean ongoing = intent.getBooleanExtra("ongoing", false)
+                || "1".equals(intent.getStringExtra("ongoing"))
+                || "true".equalsIgnoreCase(intent.getStringExtra("ongoing"));
+        boolean onlyAlertOnce = intent.getBooleanExtra("only_alert_once", false);
+        boolean silentRepost = intent.getBooleanExtra("silent_repost", false);
+        String avatarEmoji = intent.getStringExtra("avatar_emoji");
+        if (ongoing) {
+            setPinned(context, id, true);
+        } else if (!silentRepost) {
+            setPinned(context, id, false);
+        }
+        String channelId = ensureChannel(nm, silentRepost ? "kart" : channelKey);
         Bitmap large = getLargeIconBitmap(context);
 
         Notification.Builder b = new Notification.Builder(context, channelId)
@@ -105,7 +156,11 @@ public class NotifyReceiver extends BroadcastReceiver {
                 .setContentText(preview)
                 .setShowWhen(true)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
-                .setAutoCancel(true);
+                .setAutoCancel(!ongoing)
+                .setOngoing(ongoing);
+        if (ongoing || onlyAlertOnce || silentRepost) {
+            b.setOnlyAlertOnce(true);
+        }
 
         // Tek rozet: yalnizca kucuk bildirim simgesi kullanilir (setLargeIcon kapali).
         if (subtext != null && !subtext.isEmpty()) {
@@ -134,7 +189,7 @@ public class NotifyReceiver extends BroadcastReceiver {
             }
             b.setStyle(inbox);
         } else if ("messaging".equals(styleKey) && Build.VERSION.SDK_INT >= 28) {
-            applyMessagingStyle(b, title, subtext, body, large);
+            applyMessagingStyle(b, id, channelKey, title, subtext, body, avatarEmoji);
         } else {
             Notification.BigTextStyle big = new Notification.BigTextStyle()
                     .setBigContentTitle(title)
@@ -183,7 +238,28 @@ public class NotifyReceiver extends BroadcastReceiver {
             }
         }
 
-        nm.notify(id, NOTIF_NUM, b.build());
+        if (ongoing) {
+            Intent repost = new Intent(context, NotifyReceiver.class);
+            repost.setAction(ACTION_REPOST_ONGOING);
+            copyExtras(intent, repost);
+            repost.putExtra("ongoing", true);
+            repost.putExtra("only_alert_once", true);
+            repost.putExtra("silent_repost", true);
+            repost.putExtra("save_history", false);
+            PendingIntent delPi = PendingIntent.getBroadcast(
+                    context,
+                    (id + "_repost").hashCode(),
+                    repost,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+            b.setDeleteIntent(delPi);
+        }
+
+        Notification notif = b.build();
+        if (ongoing) {
+            notif.flags |= Notification.FLAG_ONGOING_EVENT | Notification.FLAG_NO_CLEAR;
+        }
+        nm.notify(id, NOTIF_NUM, notif);
 
         if (intent.getBooleanExtra("save_history", true)) {
             org.json.JSONArray histBtns = new org.json.JSONArray();
@@ -207,14 +283,20 @@ public class NotifyReceiver extends BroadcastReceiver {
     @TargetApi(28)
     private static void applyMessagingStyle(
             Notification.Builder b,
+            String id,
+            String channelKey,
             String title,
             String subtext,
             String body,
-            Bitmap large
+            String avatarEmoji
     ) {
         Person user = new Person.Builder().setName("Kullanıcı").build();
         Person.Builder senderBuilder = new Person.Builder().setName(title);
-        // Tek rozet: MessagingStyle icin ikinci capa simgesi eklenmez.
+        String emoji = pickAvatarEmoji(id, channelKey, title, body, avatarEmoji);
+        Bitmap avatarBmp = makeEmojiAvatar(emoji, pickAvatarColor(emoji, channelKey));
+        if (avatarBmp != null) {
+            senderBuilder.setIcon(Icon.createWithBitmap(avatarBmp));
+        }
         Person sender = senderBuilder.build();
 
         Notification.MessagingStyle style = new Notification.MessagingStyle(user);
@@ -331,6 +413,11 @@ public class NotifyReceiver extends BroadcastReceiver {
                 to.putExtra(key, from.getIntExtra(key, 0));
             }
         }
+        for (String key : EXTRA_BOOLS) {
+            if (from.hasExtra(key)) {
+                to.putExtra(key, from.getBooleanExtra(key, false));
+            }
+        }
     }
 
     public static void ensureAllChannels(NotificationManager nm) {
@@ -393,6 +480,78 @@ public class NotifyReceiver extends BroadcastReceiver {
         Canvas canvas = new Canvas(bmp);
         d.setBounds(0, 0, size, size);
         d.draw(canvas);
+        return bmp;
+    }
+
+
+    private static void setPinned(Context context, String id, boolean pinned) {
+        SharedPreferences sp = context.getSharedPreferences(PREFS_PINNED, Context.MODE_PRIVATE);
+        if (pinned) {
+            sp.edit().putBoolean(id, true).apply();
+        } else {
+            sp.edit().remove(id).apply();
+        }
+    }
+
+    private static boolean isPinned(Context context, String id) {
+        return context.getSharedPreferences(PREFS_PINNED, Context.MODE_PRIVATE).getBoolean(id, false);
+    }
+
+    private static String pickAvatarEmoji(String id, String channelKey, String title, String body, String explicit) {
+        if (explicit != null && !explicit.trim().isEmpty()) {
+            return explicit.trim();
+        }
+        String s = ((id == null ? "" : id) + " " + (title == null ? "" : title) + " " + (body == null ? "" : body))
+                .toLowerCase(Locale.forLanguageTag("tr"));
+        if (s.contains("kahvaltı") || s.contains("kahvalti") || s.contains("yumurta")) return "🍳";
+        if (s.contains("pankek")) return "🥞";
+        if (s.contains("tartı") || s.contains("tarti") || s.contains("kilo")) return "⚖\uFE0F";
+        if (s.contains("su iç") || s.contains("su ic") || s.contains("ml su") || s.contains("litre su")) return "💧";
+        if (s.contains("antrenman") || s.contains("spor") || s.contains("kardiyo") || s.contains("ağırlık") || s.contains("agirlik")) return "🏋\uFE0F";
+        if (s.contains("öğün") || s.contains("ogun") || s.contains("tavuk") || s.contains("pilav") || s.contains("patates") || s.contains("yemek") || s.contains("kcal") || s.contains("yulaf")) return "🍽\uFE0F";
+        if (s.contains("eczane") || "eczane".equals(channelKey)) return "💊";
+        if (s.contains("ezan") || s.contains("namaz") || s.contains("vakit") || s.contains("imsak") || "vakit".equals(channelKey)) return "🕌";
+        if (s.contains("beşiktaş") || s.contains("besiktas") || s.contains("bjk") || s.contains("maç") || s.contains("kadro") || s.contains("futbol")) return "⚽";
+        if (s.contains("hava") || s.contains("yağmur") || s.contains("yagmur") || s.contains("derece") || s.contains("rüzgar")) return "🌤\uFE0F";
+        if (s.contains("vardiya") || s.contains("mesai")) return "🕒";
+        if (s.contains("nöbetçi sessiz") || s.contains("bekçi") || s.contains("bekci") || s.contains("dongu") || s.contains("döngü") || s.contains("bakım") || s.contains("bakim") || s.contains("köprü") || s.contains("sistem")) return "🛠\uFE0F";
+        if (s.contains("hatırlat") || s.contains("hatirlat") || s.contains("alarm")) return "⏰";
+        if (s.contains("usd") || s.contains("dolar") || s.contains("altın") || s.contains("altin") || s.contains("brifing") || s.contains("özet")) return "📊";
+        if (s.contains("akilli_kart") || s.contains("vardiya_kart") || s.contains("köşk") || s.contains("kosk") || s.contains("kaptan_panel") || "kart".equals(channelKey)) return "🧭";
+        return "🧭";
+    }
+
+    private static int pickAvatarColor(String emoji, String channelKey) {
+        if ("🍳".equals(emoji) || "🥞".equals(emoji)) return Color.parseColor("#B45309");
+        if ("🍽\uFE0F".equals(emoji)) return Color.parseColor("#C2410C");
+        if ("🏋\uFE0F".equals(emoji) || "⚖\uFE0F".equals(emoji)) return Color.parseColor("#991B1B");
+        if ("💧".equals(emoji) || "🌤\uFE0F".equals(emoji)) return Color.parseColor("#0369A1");
+        if ("💊".equals(emoji)) return Color.parseColor("#047857");
+        if ("🕌".equals(emoji)) return Color.parseColor("#0F766E");
+        if ("⚽".equals(emoji)) return Color.parseColor("#1F2937");
+        if ("⏰".equals(emoji)) return Color.parseColor("#6D28D9");
+        if ("📊".equals(emoji)) return Color.parseColor("#1D4ED8");
+        if ("🛠\uFE0F".equals(emoji)) return Color.parseColor("#334155");
+        if ("eczane".equals(channelKey)) return Color.parseColor("#047857");
+        if ("vakit".equals(channelKey)) return Color.parseColor("#0F766E");
+        return Color.parseColor("#1E3A5F");
+    }
+
+    private static Bitmap makeEmojiAvatar(String emoji, int bgColor) {
+        int size = 192;
+        Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bmp);
+        Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bg.setColor(bgColor);
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f, bg);
+
+        Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        textPaint.setColor(Color.WHITE);
+        textPaint.setTextAlign(Paint.Align.CENTER);
+        textPaint.setTextSize(102f);
+        Paint.FontMetrics fm = textPaint.getFontMetrics();
+        float y = (size / 2f) - ((fm.ascent + fm.descent) / 2f);
+        canvas.drawText(emoji, size / 2f, y, textPaint);
         return bmp;
     }
 

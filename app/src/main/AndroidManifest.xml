@@ -34,6 +34,8 @@
                 <action android:name="com.emre.kaptanbildirim.CANCEL" />
                 <action android:name="com.emre.kaptanbildirim.SNOOZE" />
                 <action android:name="com.emre.kaptanbildirim.COPY" />
+                <action android:name="com.emre.kaptanbildirim.TOAST" />
+                <action android:name="com.emre.kaptanbildirim.REPOST_ONGOING" />
             </intent-filter>
         </receiver>
 
