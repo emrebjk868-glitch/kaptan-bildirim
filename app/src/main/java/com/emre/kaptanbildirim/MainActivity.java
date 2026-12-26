@@ -162,7 +162,7 @@ public class MainActivity extends Activity {
         LinearLayout histHeader = new LinearLayout(this);
         histHeader.setOrientation(LinearLayout.HORIZONTAL);
         histHeader.setGravity(Gravity.CENTER_VERTICAL);
-        TextView histTitle = sectionTitle("Son Bildirimler (Dokun → Kopyala)");
+        TextView histTitle = sectionTitle("Son Bildirimler (Uzun bas → Kopyala)");
         LinearLayout.LayoutParams htLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         histHeader.addView(histTitle, htLp);
 
@@ -247,14 +247,39 @@ public class MainActivity extends Activity {
             String ch = obj.optString("channel", "koc");
             String st = obj.optString("style", "bigtext");
 
+            String tapAction = obj.optString("tap_action", "");
+            JSONArray btns = obj.optJSONArray("buttons");
+
+            String primaryAction = "";
+            if (!tapAction.isEmpty() && !"open_app".equals(tapAction)) {
+                primaryAction = tapAction;
+            } else if (btns != null && btns.length() == 1) {
+                JSONObject onlyBtn = btns.optJSONObject(0);
+                String onlyAct = onlyBtn != null ? onlyBtn.optString("action", "") : "";
+                if (onlyAct.startsWith("http://") || onlyAct.startsWith("https://")) {
+                    primaryAction = onlyAct;
+                }
+            }
+
             LinearLayout card = makeCard("#11223B");
             LinearLayout top = new LinearLayout(this);
             top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
             TextView meta = new TextView(this);
             meta.setText((ts > 0 ? fmt.format(new Date(ts)) : "") + "  ·  " + ch.toUpperCase(Locale.ROOT) + " / " + st);
             meta.setTextColor(Color.parseColor("#7AA2D4"));
             meta.setTextSize(11.5f);
-            top.addView(meta);
+            top.addView(meta, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            final String copyPayload = title + (body.isEmpty() ? "" : "\n" + body);
+            TextView copyChip = new TextView(this);
+            copyChip.setText("Kopyala");
+            copyChip.setTextColor(Color.parseColor("#93C5FD"));
+            copyChip.setTextSize(11.5f);
+            copyChip.setTypeface(null, Typeface.BOLD);
+            copyChip.setPadding(dp(8), dp(2), dp(2), dp(2));
+            copyChip.setOnClickListener(v -> copyToClipboard(copyPayload));
+            top.addView(copyChip);
             card.addView(top);
 
             TextView tTitle = new TextView(this);
@@ -279,13 +304,55 @@ public class MainActivity extends Activity {
                 card.addView(tBody, bLp);
             }
 
-            final String copyPayload = title + (body.isEmpty() ? "" : "\n" + body);
-            card.setOnClickListener(v -> {
-                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                if (cm != null) {
-                    cm.setPrimaryClip(ClipData.newPlainText("Kaptan", copyPayload));
-                    Toast.makeText(this, "Kopyalandı", Toast.LENGTH_SHORT).show();
+            boolean hasPrimaryBtn = false;
+            LinearLayout actRow = new LinearLayout(this);
+            actRow.setOrientation(LinearLayout.HORIZONTAL);
+            if (btns != null) {
+                for (int bi = 0; bi < btns.length(); bi++) {
+                    JSONObject bo = btns.optJSONObject(bi);
+                    if (bo == null) continue;
+                    String bLbl = bo.optString("label", "");
+                    String bAct = bo.optString("action", "");
+                    if (bLbl.isEmpty() || bAct.isEmpty()) continue;
+                    if (!primaryAction.isEmpty() && primaryAction.equals(bAct)) {
+                        hasPrimaryBtn = true;
+                    }
+                    Button ab = makeButton(bLbl, "#1D4ED8");
+                    ab.setTextSize(12.5f);
+                    ab.setPadding(dp(10), dp(7), dp(10), dp(7));
+                    final String actVal = bAct;
+                    ab.setOnClickListener(v -> runHistoryAction(actVal));
+                    LinearLayout.LayoutParams abLp = new LinearLayout.LayoutParams(
+                            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                    if (actRow.getChildCount() > 0) abLp.leftMargin = dp(6);
+                    actRow.addView(ab, abLp);
                 }
+            }
+            if (!hasPrimaryBtn && (primaryAction.startsWith("http://") || primaryAction.startsWith("https://"))) {
+                Button openBtn = makeButton("Linki Aç", "#1D4ED8");
+                openBtn.setTextSize(12.5f);
+                openBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
+                final String openUrl = primaryAction;
+                openBtn.setOnClickListener(v -> runHistoryAction(openUrl));
+                LinearLayout.LayoutParams obLp = new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                if (actRow.getChildCount() > 0) obLp.leftMargin = dp(6);
+                actRow.addView(openBtn, obLp);
+            }
+            if (actRow.getChildCount() > 0) {
+                LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                rowLp.topMargin = dp(10);
+                card.addView(actRow, rowLp);
+            }
+
+            if (!primaryAction.isEmpty()) {
+                final String tapVal = primaryAction;
+                card.setOnClickListener(v -> runHistoryAction(tapVal));
+            }
+            card.setOnLongClickListener(v -> {
+                copyToClipboard(copyPayload);
+                return true;
             });
 
             historyList.addView(card, cardParams(10));
@@ -420,5 +487,40 @@ public class MainActivity extends Activity {
 
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private void copyToClipboard(String text) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null) {
+            cm.setPrimaryClip(ClipData.newPlainText("Kaptan", text));
+            Toast.makeText(this, "Kopyalandı", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void runHistoryAction(String action) {
+        if (action == null || action.isEmpty()) return;
+        try {
+            if (action.startsWith("http://") || action.startsWith("https://") || action.startsWith("geo:")) {
+                Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(action));
+                view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(view);
+            } else if (action.startsWith("tel:")) {
+                Intent dial = new Intent(Intent.ACTION_DIAL, Uri.parse(action));
+                dial.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(dial);
+            } else if (action.startsWith("copy:")) {
+                copyToClipboard(action.substring("copy:".length()));
+            } else if (action.startsWith("termux:")) {
+                Intent run = new Intent(this, TermuxBridgeActivity.class);
+                run.setAction(TermuxBridgeActivity.ACTION_RUN_TERMUX);
+                run.putExtra(TermuxBridgeActivity.EXTRA_TERMUX_CMD, action.substring("termux:".length()));
+                run.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+                startActivity(run);
+            } else {
+                Toast.makeText(this, "Bu aksiyon bildirim üzerinden çalışır", Toast.LENGTH_SHORT).show();
+            }
+        } catch (Throwable t) {
+            Toast.makeText(this, "Açılamadı: " + t.getMessage(), Toast.LENGTH_SHORT).show();
+        }
     }
 }

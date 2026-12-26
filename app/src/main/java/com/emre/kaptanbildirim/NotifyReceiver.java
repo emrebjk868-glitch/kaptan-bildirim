@@ -188,7 +188,21 @@ public class NotifyReceiver extends BroadcastReceiver {
         nm.notify(id, NOTIF_NUM, b.build());
 
         if (intent.getBooleanExtra("save_history", true)) {
-            HistoryStore.add(context, title, body, channelKey, styleKey);
+            org.json.JSONArray histBtns = new org.json.JSONArray();
+            try {
+                for (int i = 1; i <= 3; i++) {
+                    String bLbl = intent.getStringExtra("btn" + i + "_label");
+                    String bAct = intent.getStringExtra("btn" + i + "_action");
+                    if (bLbl != null && !bLbl.isEmpty() && bAct != null && !bAct.isEmpty()) {
+                        org.json.JSONObject bo = new org.json.JSONObject();
+                        bo.put("label", bLbl);
+                        bo.put("action", bAct);
+                        histBtns.put(bo);
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            HistoryStore.add(context, title, body, channelKey, styleKey, tapAction, histBtns);
         }
     }
 

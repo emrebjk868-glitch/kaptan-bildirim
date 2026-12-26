@@ -20,6 +20,18 @@ public final class HistoryStore {
     }
 
     public static synchronized void add(Context context, String title, String body, String channel, String style) {
+        add(context, title, body, channel, style, "", null);
+    }
+
+    public static synchronized void add(
+            Context context,
+            String title,
+            String body,
+            String channel,
+            String style,
+            String tapAction,
+            JSONArray buttons
+    ) {
         try {
             JSONArray oldArr = load(context);
             JSONArray next = new JSONArray();
@@ -30,6 +42,12 @@ public final class HistoryStore {
             item.put("body", body == null ? "" : body);
             item.put("channel", channel == null ? "koc" : channel);
             item.put("style", style == null ? "bigtext" : style);
+            if (tapAction != null && !tapAction.isEmpty()) {
+                item.put("tap_action", tapAction);
+            }
+            if (buttons != null && buttons.length() > 0) {
+                item.put("buttons", buttons);
+            }
             next.put(item);
 
             int keep = Math.min(oldArr.length(), MAX_ITEMS - 1);
