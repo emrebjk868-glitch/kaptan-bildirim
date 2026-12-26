@@ -280,14 +280,13 @@ public class NotifyReceiver extends BroadcastReceiver {
         }
 
         if (action.startsWith("termux:")) {
-                String cmd = action.substring("termux:".length());
-                Intent actIntent = new Intent(context, MainActivity.class);
-                actIntent.setAction("com.emre.kaptanbildirim.RUN_TERMUX");
-                actIntent.putExtra("termux_cmd", cmd);
-                actIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION);
-                int actFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
-                return PendingIntent.getActivity(context, reqCode, actIntent, actFlags);
-            }
+            String cmd = action.substring("termux:".length());
+            Intent actIntent = new Intent(context, TermuxBridgeActivity.class);
+            actIntent.setAction(TermuxBridgeActivity.ACTION_RUN_TERMUX);
+            actIntent.putExtra(TermuxBridgeActivity.EXTRA_TERMUX_CMD, cmd);
+            actIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            return PendingIntent.getActivity(context, reqCode, actIntent, flags);
+        }
 
         return null;
     }

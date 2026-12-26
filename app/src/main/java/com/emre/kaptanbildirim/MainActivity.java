@@ -43,11 +43,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-
-        if (handleTermuxIntent(getIntent())) {
-            finish();
-            return;
-        }
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) {
             NotifyReceiver.ensureAllChannels(nm);
@@ -108,8 +103,16 @@ public class MainActivity extends Activity {
 
         btnPerm = makeButton("Bildirim İzni Ver", "#2563EB");
         btnPerm.setOnClickListener(v -> {
-            if (Build.VERSION.SDK_INT >= 33) {
-                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
+            java.util.ArrayList<String> req = new java.util.ArrayList<>();
+            if (Build.VERSION.SDK_INT >= 33 &&
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                req.add(Manifest.permission.POST_NOTIFICATIONS);
+            }
+            if (checkSelfPermission(TermuxBridgeActivity.PERM_RUN_COMMAND) != PackageManager.PERMISSION_GRANTED) {
+                req.add(TermuxBridgeActivity.PERM_RUN_COMMAND);
+            }
+            if (!req.isEmpty()) {
+                requestPermissions(req.toArray(new String[0]), REQ_NOTIF);
             } else {
                 refreshStatus();
             }
@@ -201,20 +204,21 @@ public class MainActivity extends Activity {
     }
 
     private void refreshStatus() {
-        boolean granted = Build.VERSION.SDK_INT < 33 ||
+        boolean notifOk = Build.VERSION.SDK_INT < 33 ||
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+        boolean termuxOk = checkSelfPermission(TermuxBridgeActivity.PERM_RUN_COMMAND) == PackageManager.PERMISSION_GRANTED;
         GradientDrawable badgeBg = new GradientDrawable();
         badgeBg.setCornerRadius(dp(20));
-        if (granted) {
+        if (notifOk && termuxOk) {
             badgeBg.setColor(Color.parseColor("#134E3A"));
             statusBadge.setTextColor(Color.parseColor("#6EE7B7"));
-            statusBadge.setText("● Hazır · Bildirim izni açık");
-            btnPerm.setText("Bildirim İzni Verildi");
+            statusBadge.setText("● Hazır · Bildirim ve Termux açık");
+            btnPerm.setText("Tüm İzinler Verildi");
         } else {
             badgeBg.setColor(Color.parseColor("#5C2819"));
             statusBadge.setTextColor(Color.parseColor("#FCA5A5"));
-            statusBadge.setText("● Bildirim izni bekleniyor");
-            btnPerm.setText("Bildirim İzni Ver");
+            statusBadge.setText("● Eksik: " + (notifOk ? "" : "Bildirim ") + (termuxOk ? "" : "Termux RUN_COMMAND"));
+            btnPerm.setText("Eksik İzinleri Ver");
         }
         statusBadge.setBackground(badgeBg);
     }
@@ -416,33 +420,5 @@ public class MainActivity extends Activity {
 
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
-    }
-
-    @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        setIntent(intent);
-        if (handleTermuxIntent(intent)) {
-            finish();
-        }
-    }
-
-    private boolean handleTermuxIntent(Intent intent) {
-        if (intent == null) return false;
-        if (!"com.emre.kaptanbildirim.RUN_TERMUX".equals(intent.getAction())) return false;
-        String cmd = intent.getStringExtra("termux_cmd");
-        if (cmd == null || cmd.isEmpty()) return false;
-        try {
-            Intent run = new Intent("com.termux.RUN_COMMAND");
-            run.setClassName("com.termux", "com.termux.app.RunCommandService");
-            run.putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash");
-            run.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", new String[]{"-lc", cmd});
-            run.putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home");
-            run.putExtra("com.termux.RUN_COMMAND_BACKGROUND", true);
-            startService(run);
-        } catch (Throwable t) {
-            Toast.makeText(this, "Komut baslatilamadi", Toast.LENGTH_SHORT).show();
-        }
-        return true;
     }
 }
