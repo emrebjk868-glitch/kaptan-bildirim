@@ -97,7 +97,7 @@ public class NotifyReceiver extends BroadcastReceiver {
         }
 
         if (ACTION_REPOST_ONGOING.equals(act)) {
-            if (!"kaptan_akilli_kart".equals(id)) {
+            if (!"kaptan_ana".equals(id)) {
                 setPinned(context, id, false);
                 nm.cancel(id, NOTIF_NUM);
                 return;
