@@ -499,6 +499,10 @@ public class MainActivity extends Activity {
 
     private void runHistoryAction(String action) {
         if (action == null || action.isEmpty()) return;
+        if (action.contains("$REPLY")) {
+            Toast.makeText(this, "Bildirim üzerinden yanıtla", Toast.LENGTH_SHORT).show();
+            return;
+        }
         try {
             if (action.startsWith("http://") || action.startsWith("https://") || action.startsWith("geo:")) {
                 Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(action));

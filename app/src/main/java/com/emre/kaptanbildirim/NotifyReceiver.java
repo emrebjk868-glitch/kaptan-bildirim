@@ -7,6 +7,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Person;
+import android.app.RemoteInput;
 import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -32,6 +33,7 @@ public class NotifyReceiver extends BroadcastReceiver {
     public static final String ACTION_CANCEL = "com.emre.kaptanbildirim.CANCEL";
     public static final String ACTION_SNOOZE = "com.emre.kaptanbildirim.SNOOZE";
     public static final String ACTION_COPY = "com.emre.kaptanbildirim.COPY";
+    public static final String KEY_REPLY_TEXT = "kaptan_reply_text";
     public static final String ACTION_TOAST = "com.emre.kaptanbildirim.TOAST";
     public static final String ACTION_REPOST_ONGOING = "com.emre.kaptanbildirim.REPOST_ONGOING";
     private static final String PREFS_PINNED = "kaptan_pinned";
@@ -218,10 +220,26 @@ public class NotifyReceiver extends BroadcastReceiver {
             String label = intent.getStringExtra("btn" + i + "_label");
             String action = intent.getStringExtra("btn" + i + "_action");
             if (label != null && !label.isEmpty() && action != null && !action.isEmpty()) {
-                PendingIntent pi = buildActionIntent(context, intent, action, (id + "_btn" + i).hashCode());
-                if (pi != null) {
-                    b.addAction(new Notification.Action.Builder((Icon) null, label, pi).build());
+                if (action.startsWith("termux:") && action.contains("$REPLY")) {
+                    String cmd = action.substring("termux:".length());
+                    Intent actIntent = new Intent(context, TermuxBridgeActivity.class);
+                    actIntent.setAction(TermuxBridgeActivity.ACTION_RUN_TERMUX);
+                    copyExtras(intent, actIntent);
+                    actIntent.putExtra(TermuxBridgeActivity.EXTRA_TERMUX_CMD, cmd);
+                    actIntent.putExtra(TermuxBridgeActivity.EXTRA_REPLY_FROM_NOTIF, true);
+                    actIntent.putExtra(TermuxBridgeActivity.EXTRA_REPLY_ORIG_ONGOING, ongoing);
+                    actIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+                    int mutFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+                    PendingIntent pi = PendingIntent.getActivity(context, (id + "_btn" + i).hashCode(), actIntent, mutFlags);
+                    RemoteInput ri = new RemoteInput.Builder(KEY_REPLY_TEXT).setLabel(label).build();
+                    b.addAction(new Notification.Action.Builder((Icon) null, label, pi).addRemoteInput(ri).build());
                     addedButtons++;
+                } else {
+                    PendingIntent pi = buildActionIntent(context, intent, action, (id + "_btn" + i).hashCode());
+                    if (pi != null) {
+                        b.addAction(new Notification.Action.Builder((Icon) null, label, pi).build());
+                        addedButtons++;
+                    }
                 }
             }
         }
@@ -401,7 +419,7 @@ public class NotifyReceiver extends BroadcastReceiver {
         am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);
     }
 
-    private static void copyExtras(Intent from, Intent to) {
+    public static void copyExtras(Intent from, Intent to) {
         for (String key : EXTRA_STRINGS) {
             String val = from.getStringExtra(key);
             if (val != null) {

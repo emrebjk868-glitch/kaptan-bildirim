@@ -1,6 +1,9 @@
 package com.emre.kaptanbildirim;
 
 import android.app.Activity;
+import android.app.NotificationManager;
+import android.app.RemoteInput;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -11,6 +14,8 @@ public class TermuxBridgeActivity extends Activity {
 
     public static final String ACTION_RUN_TERMUX = "com.emre.kaptanbildirim.RUN_TERMUX";
     public static final String EXTRA_TERMUX_CMD = "termux_cmd";
+    public static final String EXTRA_REPLY_FROM_NOTIF = "reply_from_notif";
+    public static final String EXTRA_REPLY_ORIG_ONGOING = "reply_orig_ongoing";
     public static final String PERM_RUN_COMMAND = "com.termux.permission.RUN_COMMAND";
 
     @Override
@@ -32,6 +37,30 @@ public class TermuxBridgeActivity extends Activity {
         if (intent == null || !ACTION_RUN_TERMUX.equals(intent.getAction())) return;
         String cmd = intent.getStringExtra(EXTRA_TERMUX_CMD);
         if (cmd == null || cmd.trim().isEmpty()) return;
+
+        if (intent.getBooleanExtra(EXTRA_REPLY_FROM_NOTIF, false)) {
+            Bundle results = RemoteInput.getResultsFromIntent(intent);
+            CharSequence raw = results != null ? results.getCharSequence(NotifyReceiver.KEY_REPLY_TEXT) : null;
+            String reply = raw != null ? raw.toString().trim() : "";
+
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                Intent repost = new Intent(NotifyReceiver.ACTION_NOTIFY);
+                NotifyReceiver.copyExtras(intent, repost);
+                repost.putExtra("ongoing", intent.getBooleanExtra(EXTRA_REPLY_ORIG_ONGOING, false));
+                repost.putExtra("only_alert_once", true);
+                repost.putExtra("silent_repost", true);
+                repost.putExtra("save_history", false);
+                NotifyReceiver.postFromIntent(this, nm, repost);
+            }
+
+            if (reply.isEmpty()) {
+                Toast.makeText(this, "Soru boş olamaz", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            cmd = "REPLY=" + shellSingleQuote(reply) + "; " + cmd;
+            Toast.makeText(this, "Kaptan'a iletildi", Toast.LENGTH_SHORT).show();
+        }
 
         if (checkSelfPermission(PERM_RUN_COMMAND) != PackageManager.PERMISSION_GRANTED) {
             String msg = "Termux RUN_COMMAND izni eksik";
@@ -63,5 +92,9 @@ public class TermuxBridgeActivity extends Activity {
                 HistoryStore.add(this, "Kaptan Köprü Hatası", err + "\nKomut: " + cmd, "bilgi", "bigtext");
             }
         }
+    }
+
+    private static String shellSingleQuote(String s) {
+        return "'" + s.replace("'", "'\"'\"'") + "'";
     }
 }
