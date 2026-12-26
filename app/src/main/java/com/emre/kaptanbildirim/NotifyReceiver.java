@@ -107,9 +107,7 @@ public class NotifyReceiver extends BroadcastReceiver {
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setAutoCancel(true);
 
-        if (large != null) {
-            b.setLargeIcon(large);
-        }
+        // Tek rozet: yalnizca kucuk bildirim simgesi kullanilir (setLargeIcon kapali).
         if (subtext != null && !subtext.isEmpty()) {
             b.setSubText(subtext);
         }
@@ -216,9 +214,7 @@ public class NotifyReceiver extends BroadcastReceiver {
     ) {
         Person user = new Person.Builder().setName("Kullanıcı").build();
         Person.Builder senderBuilder = new Person.Builder().setName(title);
-        if (large != null) {
-            senderBuilder.setIcon(Icon.createWithBitmap(large));
-        }
+        // Tek rozet: MessagingStyle icin ikinci capa simgesi eklenmez.
         Person sender = senderBuilder.build();
 
         Notification.MessagingStyle style = new Notification.MessagingStyle(user);
